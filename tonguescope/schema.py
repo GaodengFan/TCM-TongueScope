@@ -7,6 +7,8 @@ LABELS = {
     "labels_tooth_mk": ("齿痕程度", {"light": "轻度", "severe": "重度"}),
 }
 FIELD_VALUES = {field: tuple(values.values()) for field, values in LABELS.values()}
+DIAGNOSIS_FIELD = "糖尿病诊断"
+FIELD_VALUES[DIAGNOSIS_FIELD] = ("2型糖尿病", "非糖尿病")
 
 
 def from_manual_labels(row: dict[str, str]) -> dict[str, str]:
@@ -23,4 +25,6 @@ def from_manual_labels(row: dict[str, str]) -> dict[str, str]:
 
 def question(field: str) -> str:
     choices = "、".join(FIELD_VALUES[field])
+    if field == DIAGNOSIS_FIELD:
+        return f"请根据这张舌象图像预测受试者的糖尿病诊断分组，从以下类别中选择一项：{choices}。只输出类别名称。"
     return f"请观察这张舌象图像的{field}，从以下标注类别中选择一项：{choices}。只输出类别名称。"

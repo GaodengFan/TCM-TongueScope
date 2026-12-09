@@ -1,6 +1,6 @@
 # TCM-TongueScope
 
-用 **Qwen2-VL-2B-Instruct** 和 **TonguExpert** 人工标注做舌象图像微调。输入一张舌部照片，输出舌质颜色、舌苔颜色、裂纹程度和齿痕程度四项研究用预测。训练标签覆盖这四类可见特征，临床诊断和处方需要独立的临床评估。
+用 **Qwen2-VL-2B-Instruct** 做舌象图像微调。支持 TonguExpert 的舌质颜色、舌苔颜色、裂纹程度和齿痕程度识别，以及 Mendeley T2DM 数据集的糖尿病诊断分组预测。两项任务分别提供数据清单、训练和评估命令。
 
 ## 环境和下载
 
@@ -62,7 +62,34 @@ $image = Join-Path data/tonguexpert $row.image
 
 单图推理输出四项中文 JSON 字段。某个输出不属于该字段的标注类别时，返回 `null`。评估按字段报告标注样本数、无效输出数和准确率，另报告每张图的已标注字段全部预测正确的比例。
 
-## 来源
+## 糖尿病诊断分类
+
+新增 Mendeley **Type 2 Diabetes Mellitus Tongue Dataset v2**，标签为「2型糖尿病」和「非糖尿病」。发布方说明用病历及血液检查确认分组。采用 CC BY 4.0，使用时请引用 Muhammad Saddam Zikri Dalimunthe、Rossy Nurhasanah 的数据集，DOI 为 `10.17632/hyb44jf936.2`。[数据与许可](https://data.mendeley.com/datasets/hyb44jf936/2)
+
+下载并保留原始压缩包，按官方划分提取每张源照片的一份图像。训练和验证集保留 `resized` 图像，旋转、翻转副本跳过。共 350 张训练图、100 张验证图和 50 张测试图，各划分两类均衡。处理过程校验源照片编号和解码像素重复，生成标签清单及来源记录。发布方报告每人拍摄五张照片，压缩包没有提供受试者 ID 对应表，当前结果的受试者独立性尚未验证。当前清单保存本机图像绝对路径，迁移项目后重新运行预处理命令。
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m tonguescope.prepare_t2dm
+
+# 原模型诊断基线，保存每张图的参考标签与预测。
+& $py -m tonguescope.predict --base-model --no-4bit --manifest data/t2dm/prepared/test.jsonl --metrics outputs/t2dm-baseline/metrics.json --predictions outputs/t2dm-baseline/predictions.jsonl
+
+# 用诊断标签进行 3 轮 QLoRA 微调。
+& $py -m tonguescope.train --manifest-dir data/t2dm/prepared --output-dir outputs/qwen2-vl-t2dm
+
+# 评估诊断准确率、敏感度、特异度、平衡准确率及混淆矩阵。
+& $py -m tonguescope.predict --no-4bit --adapter-dir outputs/qwen2-vl-t2dm/adapter --manifest data/t2dm/prepared/test.jsonl --metrics outputs/qwen2-vl-t2dm/test_metrics.json --predictions outputs/qwen2-vl-t2dm/test_predictions.jsonl
+
+# 对一张图片输出糖尿病诊断分组。
+& $py -m tonguescope.predict --adapter-dir outputs/qwen2-vl-t2dm/adapter --image path/to/tongue.jpg --diagnosis
+```
+
+单图输出示例为 `{"糖尿病诊断": "2型糖尿病"}`。这是该数据集定义的二分类任务，适用范围限于实验性糖尿病分组预测。模型在不同疾病和中医证候上的诊断能力仍需各自的临床标签支持。训练采用验证集损失选择适配器，测试集用于最终报告。
+
+本机已完成配置为 3 轮的 QLoRA 训练和 50 张测试图的完整评估。原模型准确率为 54%（27/50），微调后为 66%（33/50），敏感度 64%，特异度 68%。两次测试均使用 BF16 基座加载和 256 图像词元上限。详细结果在 `outputs/t2dm-baseline/metrics.json` 和 `outputs/qwen2-vl-t2dm/test_metrics.json`，逐图参考标签与预测在对应的 JSONL 文件中。结果基于该小规模官方测试划分，受试者独立性尚未验证。
+
+## 舌象特征数据来源
 
 - 基座模型采用 Apache 2.0 许可。下载源为 Qwen 的 ModelScope 仓库。[模型卡](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct) · [ModelScope](https://modelscope.cn/models/Qwen/Qwen2-VL-2B-Instruct)
 - TonguExpert 数据由发布方提供公开下载。使用数据时请引用 Li 等人的 TonguExpert 论文。[数据发布页](https://www.biosino.org/TonguExpert/index) · [原论文](https://doi.org/10.1007/s43657-024-00210-9)
