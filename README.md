@@ -37,7 +37,7 @@ TonguExpert 压缩包有 5,992 张原图，当前版本中有 1,586 张至少有
 # 先用少量真实样本验证 CUDA、模型加载和保存流程。
 & $py -m tonguescope.train --output-dir outputs/smoke --max-steps 2 --max-train-samples 4 --max-val-samples 2 --gradient-accumulation-steps 2
 
-# 正式训练，默认 3 轮、单步批量 1、梯度累计 8 次。
+# 正式训练，默认 10 轮、单步批量 1、梯度累计 8 次。
 & $py -m tonguescope.train
 
 # 用相同的训练参数从最近保存的检查点恢复。
@@ -75,19 +75,27 @@ $py = ".\.venv\Scripts\python.exe"
 # 原模型诊断基线，保存每张图的参考标签与预测。
 & $py -m tonguescope.predict --base-model --no-4bit --manifest data/t2dm/prepared/test.jsonl --metrics outputs/t2dm-baseline/metrics.json --predictions outputs/t2dm-baseline/predictions.jsonl
 
-# 用诊断标签进行 3 轮 QLoRA 微调。
-& $py -m tonguescope.train --manifest-dir data/t2dm/prepared --output-dir outputs/qwen2-vl-t2dm
+# 用诊断标签进行 10 轮 QLoRA 微调。
+& $py -m tonguescope.train --epochs 10 --manifest-dir data/t2dm/prepared --output-dir outputs/qwen2-vl-t2dm-10epochs
 
 # 评估诊断准确率、敏感度、特异度、平衡准确率及混淆矩阵。
-& $py -m tonguescope.predict --no-4bit --adapter-dir outputs/qwen2-vl-t2dm/adapter --manifest data/t2dm/prepared/test.jsonl --metrics outputs/qwen2-vl-t2dm/test_metrics.json --predictions outputs/qwen2-vl-t2dm/test_predictions.jsonl
+& $py -m tonguescope.predict --no-4bit --adapter-dir outputs/qwen2-vl-t2dm-10epochs/adapter --manifest data/t2dm/prepared/test.jsonl --metrics outputs/qwen2-vl-t2dm-10epochs/test_metrics.json --predictions outputs/qwen2-vl-t2dm-10epochs/test_predictions.jsonl
 
 # 对一张图片输出糖尿病诊断分组。
-& $py -m tonguescope.predict --adapter-dir outputs/qwen2-vl-t2dm/adapter --image path/to/tongue.jpg --diagnosis
+& $py -m tonguescope.predict --no-4bit --adapter-dir outputs/qwen2-vl-t2dm-10epochs/adapter --image path/to/tongue.jpg --diagnosis
 ```
 
 单图输出示例为 `{"糖尿病诊断": "2型糖尿病"}`。这是该数据集定义的二分类任务，适用范围限于实验性糖尿病分组预测。模型在不同疾病和中医证候上的诊断能力仍需各自的临床标签支持。训练采用验证集损失选择适配器，测试集用于最终报告。
 
-本机已完成配置为 3 轮的 QLoRA 训练和 50 张测试图的完整评估。原模型准确率为 54%（27/50），微调后为 66%（33/50），敏感度 64%，特异度 68%。两次测试均使用 BF16 基座加载和 256 图像词元上限。详细结果在 `outputs/t2dm-baseline/metrics.json` 和 `outputs/qwen2-vl-t2dm/test_metrics.json`，逐图参考标签与预测在对应的 JSONL 文件中。结果基于该小规模官方测试划分，受试者独立性尚未验证。
+三组评估使用同一份 50 张图像的测试集，均以 BF16 加载基座，图像词元上限为 256。
+
+| 指标 | 原模型 | 3 轮配置 | 10 轮配置 |
+| --- | ---: | ---: | ---: |
+| 准确率 | 54%（27/50） | 66%（33/50） | 74%（37/50） |
+| 敏感度 | 56% | 64% | 88% |
+| 特异度 | 52% | 68% | 60% |
+
+10 轮配置完成 430 个优化步骤，训练器记录为 9.78 轮。最终评估使用验证集损失最低的检查点 `checkpoint-132`，来自本次训练的第 3 轮。三组结果见本机的 `outputs/qwen2-vl-t2dm-10epochs/comparison.json`。结果基于小规模官方测试划分，受试者独立性尚未验证。
 
 ## 舌象特征数据来源
 
